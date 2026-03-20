@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>俄罗斯方块 - Tetris</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap');
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            background: linear-gradient(135deg, #0a0f1f 0%, #1a1f3f 50%, #0a0f1f 100%);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Poppins', 'Segoe UI', sans-serif;
+            overflow: hidden;
+        }
+        
+        .game-container {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 15px;
+        }
+        
+        canvas {
+            border: 2px solid rgba(0, 255, 255, 0.3);
+            border-radius: 10px;
+            box-shadow: 
+                0 0 30px rgba(0, 255, 255, 0.2),
+                inset 0 0 60px rgba(0, 0, 0, 0.5);
+        }
+        
+        .btn-new-game {
+            padding: 12px 40px;
+            font-size: 16px;
+            font-weight: 600;
+            font-family: 'Poppins', 'Segoe UI', sans-serif;
+            color: #fff;
+            background: linear-gradient(135deg, #00d4ff 0%, #7b2cbf 100%);
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 0 20px rgba(0, 212, 255, 0.4);
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+        
+        .btn-new-game:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 30px rgba(0, 212, 255, 0.6);
+        }
+        
+        .btn-new-game:active {
+            transform: scale(0.98);
+        }
+        
+        .instructions {
+            color: rgba(255, 255, 255, 0.6);
+            font-size: 12px;
+            text-align: center;
+            margin-top: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        <button class="btn-new-game" id="btnNewGame">新游戏</button>
+        <div class="instructions">
+            空格: 开始/硬降 | 方向键: 移动/旋转 | P: 暂停 | R: 重置
+        </div>
+    </div>
+
+    <script>
+    (function() {
+        'use strict';
+        
+        // ==================== 常量定义 ====================
+        const COLS = 10;
+        const ROWS = 20;
+        const BLOCK_SIZE = 28;
+        const GAME_AREA_X = 50;
+        const GAME_AREA_Y = 20;
+        const PANEL_X = 380;
+        
+        // 游戏状态枚举
+        const GameState = {
+            SERVE: 'SERVE',
+            PLAY: 'PLAY',
+            GAMEOVER: 'GAMEOVER',
+            PAUSE: 'PAUSE'
+        };
+        
+        // 七种经典方块定义
+        const TETROMINOS = {
+            I: {
+                shape: [[0,0,0,0], [1,1,1,1], [0,0,0,0], [0,0,0,0]],
+                color: '#00ffff'
+            },
+            O: {
+                shape: [[1,1], [1,1]],
+                color: '#ffff00'
+            },
+            T: {
+                shape: [[0,1,0], [1,1,1], [0,0,0]],
+                color: '#bf00ff'
+            },
+            L: {
+                shape: [[0,0,1], [1,1,1], [0,0,0]],
+                color: '#ff8800'
+            },
+            J: {
+                shape: [[1,0,0], [1,1,1], [0,0,0]],
+                color: '#0066ff'
+            },
+            S: {
+                shape: [[0,1,1], [1,1,0], [0,0,0]],
+                color: '#00ff66'
+            },
+            Z: {
+                shape: [[1,1,0], [0,1,1], [0,0,0]],
+                color: '#ff0066'
+            }
+        };
+        
+        const TETROMINO_KEYS = Object.keys(TETROMINOS);
+        
+        // ==================== 游戏变量 ====================
+        let canvas, ctx;
+        let gameState = GameState.SERVE;
+        let grid = [];
+        let currentPiece = null;
+        let nextPiece = null;
+        let score = 0;
+        let level = 0;
+        let linesCleared = 0;
+        let lastTime = 0;
+        let dropCounter = 0;
+        let dropInterval = 1000;
+        let flashLines = [];
+        let flashTimer = 0;
+        
+        // ==================== 初始化 ====================
+        function init() {
+            canvas = document.getElementById('gameCanvas');
+            ctx = canvas.getContext('2d');
+            
+            document.getElementById('btnNewGame').addEventListener('click', resetGame);
+            document.addEventListener('keydown', handleKeyDown);
+            
+            resetGame();
+            requestAnimationFrame(gameLoop);
+        }
+        
+        // ==================== 游戏重置 ====================
+        function resetGame() {
+            grid = createEmptyGrid();
+            score = 0;
+            level = 0;
+            linesCleared = 0;
+            dropInterval = 1000;
+            flashLines = [];
+            flashTimer = 0;
+            
+            nextPiece = createRandomPiece();
+            currentPiece = null;
+            
+            gameState = GameState.SERVE;
+        }
+        
+        function createEmptyGrid() {
+            return Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+        }
+        
+        // ==================== 方块创建 ====================
+        function createRandomPiece() {
+            const key = TETROMINO_KEYS[Math.floor(Math.random() * TETROMINO_KEYS.length)];
+            const tetromino = TETROMINOS[key];
+            return {
+                shape: tetromino.shape.map(row => [...row]),
+                color: tetromino.color,
+                x: Math.floor((COLS - tetromino.shape[0].length) / 2),
+                y: 0,
+                type: key
+            };
+        }
+        
+        function spawnNewPiece() {
+            currentPiece = nextPiece;
+            nextPiece = createRandomPiece();
+            
+            if (checkCollision(currentPiece, 0, 0)) {
+                gameState = GameState.GAMEOVER;
+            }
+        }
+        
+        // ==================== 碰撞检测 ====================
+        function checkCollision(piece, offsetX, offsetY, newShape = null) {
+            const shape = newShape || piece.shape;
+            for (let y = 0; y < shape.length; y++) {
+                for (let x = 0; x < shape[y].length; x++) {
+                    if (shape[y][x]) {
+                        const newX = piece.x + x + offsetX;
+                        const newY = piece.y + y + offsetY;
+                        
+                        if (newX < 0 || newX >= COLS || newY >= ROWS) {
+                            return true;
+                        }
+                        if (newY >= 0 && grid[newY][newX]) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+        
+        // ==================== 方块移动与旋转 ====================
+        function movePiece(dx, dy) {
+            if (!currentPiece || gameState !== GameState.PLAY) return false;
+            
+            if (!checkCollision(currentPiece, dx, dy)) {
+                currentPiece.x += dx;
+                currentPiece.y += dy;
+                return true;
+            }
+            return false;
+        }
+        
+        function rotatePiece() {
+            if (!currentPiece || gameState !== GameState.PLAY) return;
+            
+            const rotated = rotateMatrix(currentPiece.shape);
+            
+            if (!checkCollision(currentPiece, 0, 0, rotated)) {
+                currentPiece.shape = rotated;
+            }
+        }
+        
+        function rotateMatrix(matrix) {
+            const N = matrix.length;
+            const result = Array.from({ length: N }, () => Array(N).fill(0));
+            for (let y = 0; y < N; y++) {
+                for (let x = 0; x < N; x++) {
+                    result[x][N - 1 - y] = matrix[y][x];
+                }
+            }
+            return result;
+        }
+        
+        function hardDrop() {
+            if (!currentPiece || gameState !== GameState.PLAY) return;
+            
+            while (movePiece(0, 1)) {}
+            lockPiece();
+        }
+        
+        // ==================== 方块固定与消除 ====================
+        function lockPiece() {
+            if (!currentPiece) return;
+            
+            for (let y = 0; y < currentPiece.shape.length; y++) {
+                for (let x = 0; x < currentPiece.shape[y].length; x++) {
+                    if (currentPiece.shape[y][x]) {
+                        const gridY = currentPiece.y + y;
+                        const gridX = currentPiece.x + x;
+                        if (gridY >= 0) {
+                            grid[gridY][gridX] = currentPiece.color;
+                        }
+                    }
+                }
+            }
+            
+            clearLines();
+            spawnNewPiece();
+            dropCounter = 0;
+        }
+        
+        function clearLines() {
+            const linesToClear = [];
+            
+            for (let y = ROWS - 1; y >= 0; y--) {
+                if (grid[y].every(cell => cell !== null)) {
+                    linesToClear.push(y);
+                }
+            }
+            
+            if (linesToClear.length > 0) {
+                flashLines = [...linesToClear];
+                flashTimer = 200;
+                
+                const points = [0, 100, 300, 500, 800];
+                score += points[linesToClear.length] * (level + 1);
+                linesCleared += linesToClear.length;
+                
+                const newLevel = Math.floor(linesCleared / 10);
+                if (newLevel > level) {
+                    level = newLevel;
+                    dropInterval = Math.max(100, 1000 - level * 80);
+                }
+                
+                for (const lineY of linesToClear) {
+                    grid.splice(lineY, 1);
+                    grid.unshift(Array(COLS).fill(null));
+                }
+            }
+        }
+        
+        // ==================== 键盘处理 ====================
+        function handleKeyDown(e) {
+            if (e.key === 'r' || e.key === 'R') {
+                resetGame();
+                return;
+            }
+            
+            if (e.key === 'p' || e.key === 'P') {
+                if (gameState === GameState.PLAY) {
+                    gameState = GameState.PAUSE;
+                } else if (gameState === GameState.PAUSE) {
+                    gameState = GameState.PLAY;
+                    lastTime = performance.now();
+                } else if (gameState === GameState.SERVE) {
+                    gameState = GameState.PAUSE;
+                }
+                return;
+            }
+            
+            if (gameState === GameState.SERVE && e.code === 'Space') {
+                e.preventDefault();
+                spawnNewPiece();
+                gameState = GameState.PLAY;
+                lastTime = performance.now();
+                return;
+            }
+            
+            if (gameState !== GameState.PLAY) return;
+            
+            switch (e.key) {
+                case 'ArrowLeft':
+                    e.preventDefault();
+                    movePiece(-1, 0);
+                    break;
+                case 'ArrowRight':
+                    e.preventDefault();
+                    movePiece(1, 0);
+                    break;
+                case 'ArrowDown':
+                    e.preventDefault();
+                    if (movePiece(0, 1)) {
+                        score += 1;
+                    }
+                    break;
+                case 'ArrowUp':
+                    e.preventDefault();
+                    rotatePiece();
+                    break;
+                case ' ':
+                    e.preventDefault();
+                    hardDrop();
+                    break;
+            }
+        }
+        
+        // ==================== 游戏循环 ====================
+        function gameLoop(currentTime) {
+            const deltaTime = currentTime - lastTime;
+            lastTime = currentTime;
+            
+            update(deltaTime);
+            render();
+            
+            requestAnimationFrame(gameLoop);
+        }
+        
+        function update(deltaTime) {
+            if (flashTimer > 0) {
+                flashTimer -= deltaTime;
+                if (flashTimer <= 0) {
+                    flashLines = [];
+                }
+            }
+            
+            if (gameState !== GameState.PLAY) return;
+            
+            dropCounter += deltaTime;
+            
+            if (dropCounter > dropInterval) {
+                if (!movePiece(0, 1)) {
+                    lockPiece();
+                }
+                dropCounter = 0;
+            }
+        }
+        
+        // ==================== 渲染系统 ====================
+        function render() {
+            ctx.fillStyle = '#0a0f1f';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            drawGameArea();
+            drawGrid();
+            drawLockedBlocks();
+            
+            if (currentPiece && gameState !== GameState.SERVE) {
+                drawGhostPiece();
+                drawCurrentPiece();
+            }
+            
+            drawNextPiece();
+            drawPanel();
+            drawStateOverlay();
+        }
+        
+        function drawGameArea() {
+            ctx.fillStyle = 'rgba(10, 15, 35, 0.9)';
+            ctx.fillRect(GAME_AREA_X, GAME_AREA_Y, COLS * BLOCK_SIZE, ROWS * BLOCK_SIZE);
+            
+            ctx.strokeStyle = 'rgba(0, 255, 255, 0.15)';
+            ctx.lineWidth = 1;
+            
+            for (let x = 0; x <= COLS; x++) {
+                ctx.beginPath();
+                ctx.moveTo(GAME_AREA_X + x * BLOCK_SIZE, GAME_AREA_Y);
+                ctx.lineTo(GAME_AREA_X + x * BLOCK_SIZE, GAME_AREA_Y + ROWS * BLOCK_SIZE);
+                ctx.stroke();
+            }
+            
+            for (let y = 0; y <= ROWS; y++) {
+                ctx.beginPath();
+                ctx.moveTo(GAME_AREA_X, GAME_AREA_Y + y * BLOCK_SIZE);
+                ctx.lineTo(GAME_AREA_X + COLS * BLOCK_SIZE, GAME_AREA_Y + y * BLOCK_SIZE);
+                ctx.stroke();
+            }
+            
+            ctx.strokeStyle = 'rgba(0, 255, 255, 0.4)';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(GAME_AREA_X, GAME_AREA_Y, COLS * BLOCK_SIZE, ROWS * BLOCK_SIZE);
+        }
+        
+        function drawGrid() {
+        }
+        
+        function drawBlock(x, y, color, alpha = 1, isGhost = false) {
+            const px = GAME_AREA_X + x * BLOCK_SIZE;
+            const py = GAME_AREA_Y + y * BLOCK_SIZE;
+            const size = BLOCK_SIZE - 2;
+            const radius = 4;
+            
+            if (isGhost) {
+                ctx.fillStyle = `rgba(255, 255, 255, 0.1)`;
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 1;
+                roundRect(ctx, px + 1, py + 1, size, size, radius);
+                ctx.fill();
+                ctx.stroke();
+                return;
+            }
+            
+            const gradient = ctx.createRadialGradient(
+                px + size / 2, py + size / 2, 0,
+                px + size / 2, py + size / 2, size
+            );
+            gradient.addColorStop(0, adjustBrightness(color, 1.3));
+            gradient.addColorStop(0.5, color);
+            gradient.addColorStop(1, adjustBrightness(color, 0.7));
+            
+            ctx.fillStyle = gradient;
+            ctx.globalAlpha = alpha;
+            roundRect(ctx, px + 1, py + 1, size, size, radius);
+            ctx.fill();
+            
+            ctx.shadowColor = color;
+            ctx.shadowBlur = 10;
+            ctx.strokeStyle = adjustBrightness(color, 1.5);
+            ctx.lineWidth = 1;
+            roundRect(ctx, px + 1, py + 1, size, size, radius);
+            ctx.stroke();
+            ctx.shadowBlur = 0;
+            
+            ctx.globalAlpha = 1;
+        }
+        
+        function roundRect(ctx, x, y, width, height, radius) {
+            ctx.beginPath();
+            ctx.moveTo(x + radius, y);
+            ctx.lineTo(x + width - radius, y);
+            ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+            ctx.lineTo(x + width, y + height - radius);
+            ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+            ctx.lineTo(x + radius, y + height);
+            ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+            ctx.lineTo(x, y + radius);
+            ctx.quadraticCurveTo(x, y, x + radius, y);
+            ctx.closePath();
+        }
+        
+        function adjustBrightness(color, factor) {
+            const hex = color.replace('#', '');
+            const r = Math.min(255, Math.floor(parseInt(hex.substr(0, 2), 16) * factor));
+            const g = Math.min(255, Math.floor(parseInt(hex.substr(2, 2), 16) * factor));
+            const b = Math.min(255, Math.floor(parseInt(hex.substr(4, 2), 16) * factor));
+            return `rgb(${r}, ${g}, ${b})`;
+        }
+        
+        function drawLockedBlocks() {
+            for (let y = 0; y < ROWS; y++) {
+                for (let x = 0; x < COLS; x++) {
+                    if (grid[y][x]) {
+                        const isFlashing = flashLines.includes(y);
+                        const alpha = isFlashing ? (Math.sin(flashTimer / 20) * 0.3 + 0.7) : 1;
+                        const color = isFlashing ? '#ffffff' : grid[y][x];
+                        drawBlock(x, y, color, alpha);
+                    }
+                }
+            }
+        }
+        
+        function drawCurrentPiece() {
+            if (!currentPiece) return;
+            
+            for (let y = 0; y < currentPiece.shape.length; y++) {
+                for (let x = 0; x < currentPiece.shape[y].length; x++) {
+                    if (currentPiece.shape[y][x]) {
+                        drawBlock(
+                            currentPiece.x + x,
+                            currentPiece.y + y,
+                            currentPiece.color
+                        );
+                    }
+                }
+            }
+        }
+        
+        function drawGhostPiece() {
+            if (!currentPiece) return;
+            
+            let ghostY = currentPiece.y;
+            while (!checkCollision(currentPiece, 0, ghostY - currentPiece.y + 1)) {
+                ghostY++;
+            }
+            
+            for (let y = 0; y < currentPiece.shape.length; y++) {
+                for (let x = 0; x < currentPiece.shape[y].length; x++) {
+                    if (currentPiece.shape[y][x]) {
+                        drawBlock(
+                            currentPiece.x + x,
+                            ghostY + y,
+                            currentPiece.color,
+                            1,
+                            true
+                        );
+                    }
+                }
+            }
+        }
+        
+        function drawNextPiece() {
+            const previewX = PANEL_X + 30;
+            const previewY = 80;
+            const previewSize = 20;
+            
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+            roundRect(ctx, previewX - 10, previewY - 30, 130, 130, 10);
+            ctx.fill();
+            
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '600 14px Poppins, sans-serif';
+            ctx.fillText('下一个', previewX, previewY - 10);
+            
+            if (nextPiece) {
+                const offsetX = (4 - nextPiece.shape[0].length) / 2;
+                const offsetY = (4 - nextPiece.shape.length) / 2;
+                
+                for (let y = 0; y < nextPiece.shape.length; y++) {
+                    for (let x = 0; x < nextPiece.shape[y].length; x++) {
+                        if (nextPiece.shape[y][x]) {
+                            const px = previewX + (x + offsetX) * previewSize + 20;
+                            const py = previewY + (y + offsetY) * previewSize + 20;
+                            
+                            ctx.fillStyle = nextPiece.color;
+                            ctx.shadowColor = nextPiece.color;
+                            ctx.shadowBlur = 8;
+                            roundRect(ctx, px, py, previewSize - 2, previewSize - 2, 3);
+                            ctx.fill();
+                            ctx.shadowBlur = 0;
+                        }
+                    }
+                }
+            }
+        }
+        
+        function drawPanel() {
+            const panelX = PANEL_X + 30;
+            let panelY = 230;
+            
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+            roundRect(ctx, panelX - 10, panelY - 10, 180, 200, 10);
+            ctx.fill();
+            
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '600 14px Poppins, sans-serif';
+            
+            ctx.fillText('分数', panelX, panelY + 10);
+            ctx.fillStyle = '#00ffff';
+            ctx.font = '700 24px Poppins, sans-serif';
+            ctx.fillText(score.toString(), panelX, panelY + 40);
+            
+            panelY += 60;
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '600 14px Poppins, sans-serif';
+            ctx.fillText('等级', panelX, panelY + 10);
+            ctx.fillStyle = '#bf00ff';
+            ctx.font = '700 24px Poppins, sans-serif';
+            ctx.fillText(level.toString(), panelX, panelY + 40);
+            
+            panelY += 60;
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '600 14px Poppins, sans-serif';
+            ctx.fillText('消除行数', panelX, panelY + 10);
+            ctx.fillStyle = '#00ff66';
+            ctx.font = '700 24px Poppins, sans-serif';
+            ctx.fillText(linesCleared.toString(), panelX, panelY + 40);
+            
+            panelY += 70;
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+            roundRect(ctx, panelX - 10, panelY - 10, 180, 40, 10);
+            ctx.fill();
+            
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '600 14px Poppins, sans-serif';
+            ctx.fillText('状态', panelX, panelY + 10);
+            
+            let stateColor = '#888888';
+            let stateText = gameState;
+            
+            switch (gameState) {
+                case GameState.SERVE:
+                    stateColor = '#00ffff';
+                    stateText = '等待开始';
+                    break;
+                case GameState.PLAY:
+                    stateColor = '#00ff66';
+                    stateText = '游戏中';
+                    break;
+                case GameState.PAUSE:
+                    stateColor = '#ffff00';
+                    stateText = '暂停';
+                    break;
+                case GameState.GAMEOVER:
+                    stateColor = '#ff0066';
+                    stateText = '游戏结束';
+                    break;
+            }
+            
+            ctx.fillStyle = stateColor;
+            ctx.font = '700 16px Poppins, sans-serif';
+            ctx.fillText(stateText, panelX + 50, panelY + 10);
+        }
+        
+        function drawStateOverlay() {
+            if (gameState === GameState.SERVE) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(GAME_AREA_X, GAME_AREA_Y, COLS * BLOCK_SIZE, ROWS * BLOCK_SIZE);
+                
+                ctx.fillStyle = '#00ffff';
+                ctx.font = '700 28px Poppins, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('俄罗斯方块', GAME_AREA_X + COLS * BLOCK_SIZE / 2, GAME_AREA_Y + ROWS * BLOCK_SIZE / 2 - 30);
+                
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '600 18px Poppins, sans-serif';
+                ctx.fillText('按 空格键 开始游戏', GAME_AREA_X + COLS * BLOCK_SIZE / 2, GAME_AREA_Y + ROWS * BLOCK_SIZE / 2 + 20);
+                
+                ctx.textAlign = 'left';
+            }
+            
+            if (gameState === GameState.PAUSE) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(GAME_AREA_X, GAME_AREA_Y, COLS * BLOCK_SIZE, ROWS * BLOCK_SIZE);
+                
+                ctx.fillStyle = '#ffff00';
+                ctx.font = '700 32px Poppins, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('暂停', GAME_AREA_X + COLS * BLOCK_SIZE / 2, GAME_AREA_Y + ROWS * BLOCK_SIZE / 2);
+                
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '600 16px Poppins, sans-serif';
+                ctx.fillText('按 P 继续', GAME_AREA_X + COLS * BLOCK_SIZE / 2, GAME_AREA_Y + ROWS * BLOCK_SIZE / 2 + 40);
+                
+                ctx.textAlign = 'left';
+            }
+            
+            if (gameState === GameState.GAMEOVER) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
+                ctx.fillRect(GAME_AREA_X, GAME_AREA_Y, COLS * BLOCK_SIZE, ROWS * BLOCK_SIZE);
+                
+                ctx.fillStyle = '#ff0066';
+                ctx.font = '700 32px Poppins, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('游戏结束', GAME_AREA_X + COLS * BLOCK_SIZE / 2, GAME_AREA_Y + ROWS * BLOCK_SIZE / 2 - 20);
+                
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '600 20px Poppins, sans-serif';
+                ctx.fillText(`最终分数: ${score}`, GAME_AREA_X + COLS * BLOCK_SIZE / 2, GAME_AREA_Y + ROWS * BLOCK_SIZE / 2 + 20);
+                
+                ctx.fillStyle = '#00ffff';
+                ctx.font = '600 16px Poppins, sans-serif';
+                ctx.fillText('按 R 或点击"新游戏"重新开始', GAME_AREA_X + COLS * BLOCK_SIZE / 2, GAME_AREA_Y + ROWS * BLOCK_SIZE / 2 + 60);
+                
+                ctx.textAlign = 'left';
+            }
+        }
+        
+        window.addEventListener('load', init);
+    })();
+    </script>
+</body>
+</html>
