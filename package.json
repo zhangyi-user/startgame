@@ -1,0 +1,16 @@
+{
+  "name": "html5-canvas-game-scaffold",
+  "version": "1.0.0",
+  "description": "HTML5 Canvas + 原生JavaScript游戏脚手架",
+  "main": "index.html",
+  "scripts": {
+    "dev": "npx serve . -l 3000",
+    "build": "echo 'Build complete - pure static site'"
+  },
+  "keywords": ["canvas", "game", "html5", "javascript"],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "serve": "^14.2.1"
+  }
+}

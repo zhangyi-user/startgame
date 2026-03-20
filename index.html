@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HTML5 Canvas 游戏脚手架</title>
+    <link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="game-canvas"></canvas>
+        <div id="loading-screen" class="screen active">
+            <div class="loading-content">
+                <h1>加载中...</h1>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="progress-fill"></div>
+                </div>
+            </div>
+        </div>
+        <div id="game-screen" class="screen">
+            <div id="ui-overlay">
+                <div class="stats">
+                    <span>FPS: <span id="fps-display">0</span></span>
+                    <span>分数: <span id="score-display">0</span></span>
+                </div>
+            </div>
+        </div>
+        <div id="pause-screen" class="screen">
+            <div class="pause-content">
+                <h1>游戏暂停</h1>
+                <button id="resume-btn">继续游戏</button>
+                <button id="restart-btn">重新开始</button>
+            </div>
+        </div>
+        <div id="gameover-screen" class="screen">
+            <div class="gameover-content">
+                <h1>游戏结束</h1>
+                <p>最终分数: <span id="final-score">0</span></p>
+                <button id="retry-btn">再来一次</button>
+            </div>
+        </div>
+    </div>
+    <script src="src/app.js" type="module"></script>
+</body>
+</html>
